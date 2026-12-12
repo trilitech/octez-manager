@@ -195,18 +195,43 @@ let test_overdelegation_cap () =
   in
   let ra = find addr_a in
   let rb = find addr_b in
-  (* Each delegator should get less than they would without the cap.
-     Without cap: each gets 9/19 * 10M = 4,736,842.
-     With cap: effective external is 8M (9x - own), so each gets
-     4M effective out of total 1M+8M = 9M staking.
-     Each: 4M/9M * 10M = 4,444,444 *)
-  Alcotest.(check bool)
-    "overdelegation reduces rewards"
-    true
-    (ra.net_reward < 4_800_000L) ;
+  (* Protocol: delegated tez counting toward baking power is capped at
+     9 x own_staked (octez docs, baking_power "Overdelegation"). With 1M
+     own staked and no own delegation the external cap is 9M of 18M, a
+     0.5 scaling ratio. The denominator stays uncapped (18M), so each
+     delegator gets 4.5M / 18M * 10M = 2,500,000. *)
+  Alcotest.(check int64) "exact capped reward a" 2_500_000L ra.net_reward ;
+  Alcotest.(check int64) "exact capped reward b" 2_500_000L rb.net_reward ;
   (* Both get equal share since they're the same size *)
   let diff = Int64.abs (Int64.sub ra.net_reward rb.net_reward) in
   Alcotest.(check bool) "equal share" true (diff <= 1L)
+
+let test_overdelegation_cap_counts_own_delegated () =
+  (* The 9x limit applies to total delegated tez, which includes the
+     baker's own delegated balance: 9M - 1M own delegated = 8M external.
+     External 18M scaled by 8/18; pool 10M over total 19M (18M + 1M):
+     each delegator 4M / 19M * 10M = 2,105,263. *)
+  let config =
+    {(default_config ()) with baker_fee = 0.0; overdelegation_protect = true}
+  in
+  let cr =
+    make_cycle_rewards
+      ~own_staked:1_000_000L
+      ~own_delegated:1_000_000L
+      ~block_rewards:10_000_000L
+      ~block_fees:0L
+      [make_delegator addr_a 9_000_000L; make_delegator addr_b 9_000_000L]
+  in
+  let bp =
+    Reward_calculator.generate_blueprint
+      ~config
+      ~network:"ghostnet"
+      ~cycle_rewards:cr
+  in
+  List.iter
+    (fun (r : Rewards.delegator_reward) ->
+      Alcotest.(check int64) "capped reward" 2_105_263L r.net_reward)
+    bp.delegator_rewards
 
 let test_no_overdelegation_when_disabled () =
   let config =
@@ -823,6 +848,10 @@ let () =
       ( "overdelegation",
         [
           Alcotest.test_case "cap at 9x" `Quick test_overdelegation_cap;
+          Alcotest.test_case
+            "cap counts own delegated"
+            `Quick
+            test_overdelegation_cap_counts_own_delegated;
           Alcotest.test_case
             "disabled"
             `Quick
