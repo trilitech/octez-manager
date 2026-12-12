@@ -97,7 +97,19 @@ let remove_service ?(quiet = false) ~delete_data_dir ~instance () =
       let* () =
         match delete_data_dir with
         | true ->
-            if is_shared_data_dir ~instance ~data_dir:svc.data_dir () then (
+            if svc.role = "baker" || svc.role = "accuser" then (
+              (* A baker/accuser records its node's data dir as its own, but
+                 never owns it: the registry guard below cannot see unmanaged
+                 or already-removed nodes. Their own base dir is handled by
+                 [purge_service]. *)
+              if not quiet then
+                Format.printf
+                  "⚠ Skipping data directory deletion (owned by the node, not \
+                   the %s): %s@."
+                  svc.role
+                  svc.data_dir ;
+              Ok ())
+            else if is_shared_data_dir ~instance ~data_dir:svc.data_dir () then (
               if not quiet then
                 Format.printf
                   "⚠ Skipping data directory deletion (shared with other \
