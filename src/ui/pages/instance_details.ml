@@ -394,10 +394,20 @@ let view_details ~box_width svc =
           ("Extra Args", if extra_args = "" then "(unset)" else extra_args);
         ]
     | "signatory" ->
-        let address = lookup "SIGNATORY_ADDRESS" in
-        let metrics_address = lookup "SIGNATORY_METRICS_ADDRESS" in
-        let backend = lookup "SIGNATORY_BACKEND" in
-        let watermark = lookup "SIGNATORY_WATERMARK" in
+        let saved =
+          Signatory.edit_settings
+            ~instance:svc.Service.instance
+            ~fallback_address:(Rpc_addr.to_string svc.Service.rpc_addr)
+        in
+        let address = saved.Signatory.es_address in
+        let metrics_address = saved.Signatory.es_metrics_address in
+        let backend = lookup "SIGNATORY_BACKEND_KIND" in
+        let watermark =
+          match saved.Signatory.es_watermark with
+          | Installer_types.Memory -> "memory"
+          | Installer_types.File_watermark p -> "file (" ^ p ^ ")"
+          | _ -> "other"
+        in
         let dependents =
           match svc.Service.dependents with
           | [] -> "(none)"

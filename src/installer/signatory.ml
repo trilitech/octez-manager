@@ -477,8 +477,48 @@ type signatory_config = {
   address : string option;
   metrics_address : string option;
   backend : string option;
+  watermark : watermark_backend option;
   authorized_keys : string list;
 }
+
+(** Parse the top-level [watermark:] section of a signatory.yaml. *)
+let parse_watermark content =
+  let lines = String.split_on_char '\n' content in
+  let value_of ~key trimmed =
+    let prefix = key ^ ":" in
+    if String.starts_with ~prefix trimmed then
+      Some
+        (String.sub
+           trimmed
+           (String.length prefix)
+           (String.length trimmed - String.length prefix)
+        |> String.trim)
+    else None
+  in
+  let rec find = function
+    | [] -> None
+    | line :: rest ->
+        if String.equal (String.trim line) "watermark:" && line.[0] = 'w' then
+          Some rest
+        else find rest
+  in
+  match find lines with
+  | None -> None
+  | Some rest -> (
+      let rec section acc = function
+        | line :: tl
+          when String.trim line = ""
+               || (String.length line > 0 && line.[0] = ' ') ->
+            section (String.trim line :: acc) tl
+        | _ -> List.rev acc
+      in
+      let body = section [] rest in
+      let driver = List.find_map (value_of ~key:"driver") body in
+      let path = List.find_map (value_of ~key:"path") body in
+      match (driver, path) with
+      | Some "mem", _ -> Some Memory
+      | Some "file", Some path -> Some (File_watermark path)
+      | _ -> None)
 
 (** Read full configuration from a signatory instance's YAML file *)
 let read_config instance =
@@ -508,6 +548,7 @@ let read_config instance =
                 address;
                 metrics_address = metrics;
                 backend;
+                watermark = parse_watermark content;
                 authorized_keys = keys;
               }
         | line :: rest ->
@@ -658,7 +699,39 @@ let read_config instance =
           "Failed to parse signatory config: %s"
           (Printexc.to_string e)
 
+(** Settings the edit form prefills from the saved signatory.yaml. *)
+type edit_settings = {
+  es_address : string;
+  es_metrics_address : string;
+  es_watermark : watermark_backend;
+}
+
+let edit_settings ~instance ~fallback_address =
+  let cfg = Result.to_option (read_config instance) in
+  let from_cfg f = Option.bind cfg f in
+  let nonempty = function Some "" | None -> None | some -> some in
+  {
+    es_address =
+      Option.value
+        ~default:fallback_address
+        (nonempty (from_cfg (fun c -> c.address)));
+    es_metrics_address =
+      Option.value
+        ~default:""
+        (nonempty (from_cfg (fun c -> c.metrics_address)));
+    es_watermark =
+      (* An unreadable config must not silently downgrade to the in-memory
+         watermark: keep the persistent default. *)
+      Option.value
+        ~default:
+          (File_watermark
+             (Filename.concat (signatory_data_dir instance) "watermark.json"))
+        (from_cfg (fun c -> c.watermark));
+  }
+
 (** Internal functions exposed for testing *)
 module Internal_for_tests = struct
   let generate_watermark_section = generate_watermark_section
+
+  let generate_signatory_yaml = generate_signatory_yaml
 end

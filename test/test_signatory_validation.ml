@@ -305,6 +305,103 @@ let test_watermark_yaml_file_default_path () =
     "watermark:\n  driver: file\n  config:\n    path: /data/watermark.json\n"
     yaml
 
+(* Edit-save regression (#1029): the edit form must prefill address, metrics
+   address and watermark from the saved signatory.yaml, and "generic" must
+   survive read-back. *)
+let with_saved_config ~address ~metrics_address ~watermark ~permissions f =
+  let dir = Filename.temp_dir "octez-sig-test" "" in
+  Unix.putenv "XDG_DATA_HOME" dir ;
+  let instance = "sigtest" in
+  let data_dir = Signatory.signatory_data_dir instance in
+  let rec mkdir_p d =
+    if not (Sys.file_exists d) then (
+      mkdir_p (Filename.dirname d) ;
+      Unix.mkdir d 0o755)
+  in
+  mkdir_p data_dir ;
+  let yaml =
+    Signatory.Internal_for_tests.generate_signatory_yaml
+      ~address
+      ~metrics_address
+      ~authorized_keys:
+        [
+          {
+            Installer_types.pkh = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
+            permissions;
+          };
+        ]
+      ~keys_path:(Filename.concat data_dir "keys")
+      ~data_dir
+      ~watermark
+  in
+  let oc = open_out (Signatory.signatory_config_path instance) in
+  output_string oc yaml ;
+  close_out oc ;
+  f instance
+
+let test_edit_settings_roundtrip () =
+  let wm = Installer_types.File_watermark "/var/lib/sig/watermark.json" in
+  with_saved_config
+    ~address:"0.0.0.0:6732"
+    ~metrics_address:"0.0.0.0:9583"
+    ~watermark:wm
+    ~permissions:[Installer_types.Block]
+  @@ fun instance ->
+  let s =
+    Signatory.edit_settings ~instance ~fallback_address:"127.0.0.1:6732"
+  in
+  Alcotest.(check string) "address" "0.0.0.0:6732" s.Signatory.es_address ;
+  Alcotest.(check string)
+    "metrics"
+    "0.0.0.0:9583"
+    s.Signatory.es_metrics_address ;
+  Alcotest.(check bool)
+    "file watermark kept"
+    true
+    (s.Signatory.es_watermark = wm)
+
+let test_edit_settings_memory_watermark () =
+  with_saved_config
+    ~address:"127.0.0.1:6732"
+    ~metrics_address:""
+    ~watermark:Installer_types.Memory
+    ~permissions:[Installer_types.Block]
+  @@ fun instance ->
+  let s =
+    Signatory.edit_settings ~instance ~fallback_address:"127.0.0.1:6732"
+  in
+  Alcotest.(check string) "no metrics" "" s.Signatory.es_metrics_address ;
+  Alcotest.(check bool)
+    "memory kept"
+    true
+    (s.Signatory.es_watermark = Installer_types.Memory)
+
+let test_edit_settings_missing_config_stays_persistent () =
+  let dir = Filename.temp_dir "octez-sig-test" "" in
+  Unix.putenv "XDG_DATA_HOME" dir ;
+  let s =
+    Signatory.edit_settings ~instance:"nope" ~fallback_address:"10.0.0.1:6732"
+  in
+  Alcotest.(check string) "fallback addr" "10.0.0.1:6732" s.Signatory.es_address ;
+  match s.Signatory.es_watermark with
+  | Installer_types.File_watermark _ -> ()
+  | _ -> Alcotest.fail "missing config must not downgrade to memory watermark"
+
+let test_generic_permission_survives_readback () =
+  with_saved_config
+    ~address:"127.0.0.1:6732"
+    ~metrics_address:""
+    ~watermark:Installer_types.Memory
+    ~permissions:Installer_types.[Block; Attestation; Generic]
+  @@ fun instance ->
+  match Signatory_config.get_authorized_keys ~instance with
+  | Ok [k] ->
+      Alcotest.(check bool)
+        "generic present"
+        true
+        (List.mem "generic" k.Signatory_config.allows)
+  | _ -> Alcotest.fail "expected one authorized key"
+
 let () =
   let open Alcotest in
   run
@@ -344,6 +441,22 @@ let () =
           test_case "invalid watermarks" `Quick test_invalid_watermarks;
         ] );
       ("Requests", [test_case "valid request" `Quick test_valid_request]);
+      ( "Edit settings",
+        [
+          test_case "round trip" `Quick test_edit_settings_roundtrip;
+          test_case
+            "memory watermark"
+            `Quick
+            test_edit_settings_memory_watermark;
+          test_case
+            "missing config stays persistent"
+            `Quick
+            test_edit_settings_missing_config_stays_persistent;
+          test_case
+            "generic survives read-back"
+            `Quick
+            test_generic_permission_survives_readback;
+        ] );
       ( "Watermark YAML Generation",
         [
           test_case "memory watermark YAML" `Quick test_watermark_yaml_memory;

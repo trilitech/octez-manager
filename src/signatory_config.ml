@@ -54,8 +54,8 @@ let extract_allows yaml_value =
           List.filter_map
             (fun (op_name, op_value) ->
               match (op_name, op_value) with
-              (* Skip generic operations with sub-items (they appear as lists) *)
-              | "generic", `A _ -> None
+              (* generic is emitted as a list of sub-operations *)
+              | "generic", `A _ -> Some "generic"
               (* Include operations with null values (standard format) *)
               | op, `Null -> Some op
               (* Include operations with empty object values (alternative format) *)

@@ -53,6 +53,8 @@ type signatory_config = {
   address : string option;  (** Server address (e.g., "127.0.0.1:6732") *)
   metrics_address : string option;  (** Metrics/utility address *)
   backend : string option;  (** Backend type (e.g., "file") *)
+  watermark : Installer_types.watermark_backend option;
+      (** Watermark backend from the watermark section *)
   authorized_keys : string list;  (** List of authorized public key hashes *)
 }
 
@@ -68,6 +70,19 @@ type signatory_config = {
     @return parsed configuration or error *)
 val read_config : string -> (signatory_config, Rresult.R.msg) result
 
+(** Settings the edit form must prefill from the saved signatory.yaml. *)
+type edit_settings = {
+  es_address : string;
+  es_metrics_address : string;
+  es_watermark : Installer_types.watermark_backend;
+}
+
+(** Read the saved config of [instance] for prefilling the edit form.
+    Falls back to [fallback_address] for the bind address, no metrics address,
+    and the persistent file watermark when the file is missing or lacks the
+    information, so an edit-save never silently weakens the setup. *)
+val edit_settings : instance:string -> fallback_address:string -> edit_settings
+
 (**/**)
 
 (** Internal functions exposed for testing. *)
@@ -79,6 +94,15 @@ module Internal_for_tests : sig
       @return YAML string for watermark section *)
   val generate_watermark_section :
     string -> Installer_types.watermark_backend -> string
+
+  val generate_signatory_yaml :
+    address:string ->
+    metrics_address:string ->
+    authorized_keys:Installer_types.authorized_key list ->
+    keys_path:string ->
+    data_dir:string ->
+    watermark:Installer_types.watermark_backend ->
+    string
 end
 
 (**/**)

@@ -115,19 +115,12 @@ let make_initial_model () =
               key_infos
         | Error _ -> []
       in
-      let address = lookup "SIGNATORY_ADDRESS" in
-      let metrics_address = lookup "SIGNATORY_METRICS_ADDRESS" in
-      (* Parse watermark backend *)
-      let watermark_backend = lookup "SIGNATORY_WATERMARK_BACKEND" in
-      let watermark =
-        if watermark_backend = "file" then
-          let path = lookup "SIGNATORY_WATERMARK_FILE" in
-          File_watermark
-            (if path = "" then
-               default_signatory_data_dir svc.Service.instance
-               ^ "/watermark.json"
-             else path)
-        else Memory
+      (* Prefill from the saved signatory.yaml: the env file never holds
+         these values. *)
+      let saved =
+        Signatory.edit_settings
+          ~instance:svc.Service.instance
+          ~fallback_address:(Rpc_addr.to_string svc.Service.rpc_addr)
       in
       let extra_args = lookup "SIGNATORY_COMMAND_ARGS" in
       {
@@ -145,10 +138,9 @@ let make_initial_model () =
           };
         backend;
         authorized_keys;
-        address = (if address = "" then "127.0.0.1:6732" else address);
-        metrics_address;
-        (* Keep as-is, even if empty *)
-        watermark;
+        address = saved.Signatory.es_address;
+        metrics_address = saved.Signatory.es_metrics_address;
+        watermark = saved.Signatory.es_watermark;
         edit_mode = true;
         original_instance = Some svc.Service.instance;
         stopped_dependents = edit_ctx.stopped_dependents;
