@@ -852,14 +852,17 @@ let run_payout_in_background ~instance ~pkh ~network ~cycle ~dry_run =
       with
       | Error msg ->
           Context.toast_error (Printf.sprintf "Generate failed: %s" msg)
+      | Ok _
+        when (not dry_run)
+             && not (Rewards_scheduler.try_mark_in_progress ~instance ~cycle) ->
+          Context.toast_warn
+            (Printf.sprintf "Payout for cycle %d already in progress" cycle)
       | Ok blueprint ->
           Context.toast_info
             (Printf.sprintf
                "%s cycle %d..."
                (if dry_run then "Dry-running" else "Paying")
                cycle) ;
-          if not dry_run then
-            Rewards_scheduler.mark_in_progress ~instance ~cycle ;
           ignore
             (Domain_pool.submit (fun () ->
                  match
@@ -1308,6 +1311,16 @@ let handle_key ps key ~size:_ =
                     if Payout_blueprint.is_already_paid ~instance ~cycle then begin
                       Context.toast_warn
                         (Printf.sprintf "Cycle %d already paid" cycle) ;
+                      ps
+                    end
+                    else if
+                      Rewards_scheduler.get_payout_status ~instance ~cycle
+                      = Rewards.In_progress
+                    then begin
+                      Context.toast_warn
+                        (Printf.sprintf
+                           "Payout for cycle %d already in progress"
+                           cycle) ;
                       ps
                     end
                     else

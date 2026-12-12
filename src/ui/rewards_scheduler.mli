@@ -74,6 +74,12 @@ val refresh_payout_status : instance:string -> cycle:int -> unit
 (** Mark a cycle as having a payout in progress. *)
 val mark_in_progress : instance:string -> cycle:int -> unit
 
+(** Atomically mark a cycle as having a payout in progress. Returns [false]
+    (and changes nothing) if a payout for this cycle is already in progress.
+    Unlike the on-disk file lock, this also excludes concurrent payouts
+    started from the same process. *)
+val try_mark_in_progress : instance:string -> cycle:int -> bool
+
 (** Clear the in-progress marker for a cycle. *)
 val clear_in_progress : instance:string -> cycle:int -> unit
 
