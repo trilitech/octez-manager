@@ -663,6 +663,21 @@ let escape_tests =
     ("escape url", `Quick, test_escape_url);
   ]
 
+let test_roundtrip_single_version_line () =
+  let inst, temp_dir, inst_dir = create_temp_instance () in
+  Unix.putenv "HOME" temp_dir ;
+  Node_env.write_pairs ~inst [("DATA_DIR", "/path/to/data")] |> ok_or_fail ;
+  for _ = 1 to 3 do
+    let pairs = Node_env.read ~inst |> ok_or_fail in
+    Node_env.write_pairs ~inst pairs |> ok_or_fail
+  done ;
+  let versions =
+    Node_env.read ~inst |> ok_or_fail
+    |> List.filter (fun (k, _) -> k = "VERSION")
+  in
+  check int "exactly one VERSION line after round trips" 1 (List.length versions) ;
+  cleanup_temp (inst, temp_dir, inst_dir)
+
 let write_read_tests =
   [
     ("write and read simple", `Quick, test_write_and_read_simple);
@@ -671,6 +686,7 @@ let write_read_tests =
     ("write very long value", `Quick, test_write_very_long_value);
     ("write with comments", `Quick, test_write_with_comments);
     ("overwrite existing file", `Quick, test_overwrite_existing_file);
+    ("round trip keeps one VERSION", `Quick, test_roundtrip_single_version_line);
   ]
 
 let error_tests =

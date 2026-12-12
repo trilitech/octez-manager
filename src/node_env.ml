@@ -94,12 +94,14 @@ let unescape_env_value v =
     in
     process 0
 
+(* [VERSION] is schema metadata emitted once in the header below; drop any
+   copy returned by [read] so a read/write round trip does not duplicate it. *)
 let write_pairs ?(with_comments = false) ~inst pairs =
   let base = Paths.env_instances_base_dir () in
   let path = Filename.concat (Filename.concat base inst) "node.env" in
   let env_lines =
     pairs
-    |> List.filter (fun (_, v) -> String.trim v <> "")
+    |> List.filter (fun (k, v) -> k <> "VERSION" && String.trim v <> "")
     |> List.map (fun (k, v) ->
         let escaped_value = escape_env_value v in
         if with_comments then
