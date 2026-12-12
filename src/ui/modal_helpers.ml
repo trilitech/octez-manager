@@ -804,7 +804,7 @@ let confirm_modal ?title ~message ~on_result () =
   in
   open_choice_modal
     ~title:select_title
-    ~items:[true; false]
+    ~items:[false; true]
     ~to_string:(function true -> "Yes" | false -> "No")
     ~on_select:on_result
     ()

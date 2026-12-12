@@ -298,7 +298,7 @@ let confirm_edit_modal svc =
   else
     Modal_helpers.open_choice_modal
       ~title:"Confirm Edit"
-      ~items:[`Confirm; `Cancel]
+      ~items:[`Cancel; `Confirm]
       ~to_string:(function
         | `Confirm ->
             Printf.sprintf

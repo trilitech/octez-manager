@@ -94,7 +94,7 @@ let purge_with_base_dir_check ~instance () =
               (* Base-dir not shared - show confirmation modal *)
               Modal_helpers.open_choice_modal
                 ~title:"Confirm Base Directory Deletion"
-                ~items:[`DeleteAndPurge; `SkipBaseDirDeletion]
+                ~items:[`SkipBaseDirDeletion; `DeleteAndPurge]
                 ~to_string:(function
                   | `DeleteAndPurge ->
                       Printf.sprintf "Delete base-dir and purge: %s" base_dir
@@ -115,7 +115,7 @@ let purge_with_base_dir_check ~instance () =
 let remove_with_dependents_confirm ~instance ~dependents ~delete_data_dir =
   Modal_helpers.open_choice_modal
     ~title:"Confirm Removal"
-    ~items:[`Confirm; `Cancel]
+    ~items:[`Cancel; `Confirm]
     ~to_string:(function
       | `Confirm ->
           Printf.sprintf
@@ -132,7 +132,7 @@ let remove_with_dependents_confirm ~instance ~dependents ~delete_data_dir =
 let purge_with_dependents_confirm ~instance ~dependents =
   Modal_helpers.open_choice_modal
     ~title:"Confirm Purge"
-    ~items:[`Confirm; `Cancel]
+    ~items:[`Cancel; `Confirm]
     ~to_string:(function
       | `Confirm ->
           Printf.sprintf

@@ -478,7 +478,7 @@ let run_wallet_operation ~svc ~pkh ~op =
      to avoid blocking the node's RPC worker with a simulation. *)
   Modal_helpers.open_choice_modal
     ~title:("Confirm: " ^ description)
-    ~items:[`Confirm; `Cancel]
+    ~items:[`Cancel; `Confirm]
     ~to_string:(function
       | `Confirm ->
           Printf.sprintf "Confirm  (%s · %s)" (truncate_pkh pkh) instance
