@@ -142,6 +142,47 @@ let test_esc_cancels_modal () =
 (* Entry point                                                  *)
 (* ============================================================ *)
 
+(* ============================================================ *)
+(* Test: saved payout config is loaded outside the Configuration tab (#1045) *)
+(* ============================================================ *)
+
+let test_saved_config_loaded_on_overview () =
+  TH.with_test_env (fun () ->
+      let module PC = Octez_manager_rewards.Payout_config in
+      let pkh = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb" in
+      let saved = {(PC.default ~baker_pkh:pkh) with baker_fee = 0.15} in
+      (match PC.save ~instance:"b1" saved with
+      | Ok () -> ()
+      | Error e -> Alcotest.failf "save failed: %s" e) ;
+      let s : Octez_manager_ui.Rewards_state.state =
+        {
+          baker_instances = [("b1", pkh)];
+          custom_baker_instances = [];
+          selected_baker = 0;
+          active_tab = Octez_manager_ui.Rewards_state.Overview;
+          selected_cycle = None;
+          current_cycle = None;
+          delegator_cursor = 0;
+          delegator_sort = Octez_manager_ui.Rewards_state.SortBalance;
+          delegator_filter = Octez_manager_ui.Rewards_state.FilterAll;
+          search_query = "";
+          search_active = false;
+          blueprint = None;
+          overview_preview = true;
+          config = None;
+          config_cursor = 0;
+          config_dirty = false;
+          config_exists = true;
+          cycle_cursor = 0;
+          loading = false;
+          error = None;
+        }
+      in
+      let s = Rewards.Internal_for_tests.maybe_load_config s in
+      match s.config with
+      | Some c -> check (float 0.0001) "saved baker_fee used" 0.15 c.baker_fee
+      | None -> Alcotest.fail "config not loaded on the Overview tab")
+
 let () =
   Alcotest.run
     "rewards_page_custom_baker"
@@ -152,6 +193,13 @@ let () =
             "'a' is in handled_keys"
             `Quick
             test_a_in_handled_keys;
+        ] );
+      ( "config_preview",
+        [
+          Alcotest.test_case
+            "saved config loaded outside Configuration tab"
+            `Quick
+            test_saved_config_loaded_on_overview;
         ] );
       ( "modal_flow",
         [

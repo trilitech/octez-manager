@@ -150,6 +150,20 @@ let needs_blueprint s =
   s.active_tab = Rewards_state.Delegators
   || (s.active_tab = Rewards_state.Overview && s.overview_preview)
 
+(** The payout config the preview and the executor share: the saved one on
+    disk, else defaults (seeded from the custom-baker registry). *)
+let resolve_config ~instance ~pkh =
+  match Payout_config.load ~instance with
+  | Ok c -> c
+  | Error _ -> (
+      let base = Payout_config.default ~baker_pkh:pkh in
+      (* For a custom baker without a saved Payout_config, seed
+         [payout_key_alias] from the registry so the Configuration tab
+         reflects the alias picked during [Add custom baker]. *)
+      match Custom_baker_registry.find ~instance with
+      | Some e -> {base with payout_key_alias = e.payout_key_alias}
+      | None -> base)
+
 let maybe_compute_blueprint s =
   if not (needs_blueprint s) then s
   else
@@ -194,14 +208,7 @@ let maybe_compute_blueprint s =
                     let config =
                       match s.config with
                       | Some c -> c
-                      | None -> (
-                          let base = Payout_config.default ~baker_pkh:pkh in
-                          (* Seed registry-derived overrides for custom
-                             bakers when no Payout_config has been saved. *)
-                          match Custom_baker_registry.find ~instance with
-                          | Some e ->
-                              {base with payout_key_alias = e.payout_key_alias}
-                          | None -> base)
+                      | None -> resolve_config ~instance ~pkh
                     in
                     let bp =
                       Reward_calculator.generate_blueprint
@@ -211,28 +218,16 @@ let maybe_compute_blueprint s =
                     in
                     {s with blueprint = Some bp; selected_cycle = Some cycle})))
 
-(** Load payout config from disk when first viewing the Configuration tab.
-    Only loads once; subsequent changes are in-memory until saved. *)
+(** Load payout config from disk once. Not gated on the active tab: the
+    Overview/Delegators preview must use the same saved config the payout
+    executor loads. Subsequent changes are in-memory until saved. *)
 let maybe_load_config s =
-  if s.active_tab <> Rewards_state.Configuration then s
-  else if Option.is_some s.config then s
+  if Option.is_some s.config then s
   else
     match Rewards_state.selected_baker_instance s with
     | None -> s
     | Some (instance, pkh) ->
-        let config =
-          match Payout_config.load ~instance with
-          | Ok c -> c
-          | Error _ -> (
-              let base = Payout_config.default ~baker_pkh:pkh in
-              (* For a custom baker without a saved Payout_config, seed
-                 [payout_key_alias] from the registry so the Configuration
-                 tab reflects the alias picked during [Add custom baker]. *)
-              match Custom_baker_registry.find ~instance with
-              | Some e -> {base with payout_key_alias = e.payout_key_alias}
-              | None -> base)
-        in
-        {s with config = Some config}
+        {s with config = Some (resolve_config ~instance ~pkh)}
 
 let apply_pending_config s =
   match Rewards_config_tab.consume_pending_config () with
@@ -270,8 +265,8 @@ let refresh ps =
               config_exists;
             }
           in
-          let s = maybe_compute_blueprint s in
           let s = maybe_load_config s in
+          let s = maybe_compute_blueprint s in
           let s = apply_pending_config s in
           match !pending_cycle with
           | Some c ->
@@ -1571,3 +1566,7 @@ let page : Miaou.Core.Registry.page =
 let register () =
   if not (Miaou.Core.Registry.exists name) then
     Miaou.Core.Registry.register name page
+
+module Internal_for_tests = struct
+  let maybe_load_config = maybe_load_config
+end
