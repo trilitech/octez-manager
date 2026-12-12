@@ -371,6 +371,13 @@
   (backend bisect_ppx)))
 
 (test
+ (name test_removal_baker_data)
+ (libraries alcotest octez_manager_lib unix)
+ (modules test_removal_baker_data)
+ (instrumentation
+  (backend bisect_ppx)))
+
+(test
  (name test_directory_registry)
  (libraries alcotest octez_manager_lib yojson)
  (modules test_directory_registry)
