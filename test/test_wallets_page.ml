@@ -516,6 +516,84 @@ let network_choice_tests =
     Alcotest.test_case "variants" `Quick test_network_choice_variants;
   ]
 
+(* Regression tests for #1035: Forget always passed --force, which makes
+   octez-client delete the secret key behind a "this wallet only" prompt. *)
+
+let mk_key ?(public_key = None) ~has_secret_key () : Keys_reader.key_metadata =
+  {
+    alias = "mykey";
+    pkh = "tz1bbKVGDgAk4A5HXkTBWSjhqvAbgYy9RKue";
+    public_key;
+    key_kind = Keys_reader.Unencrypted;
+    has_secret_key;
+  }
+
+let forget_args = Keys_page.Internal_for_tests.forget_args
+
+let test_forget_args_address_only_no_force () =
+  let args =
+    forget_args
+      ~client:"octez-client"
+      ~base_dir:"/b"
+      (mk_key ~has_secret_key:false ())
+  in
+  check
+    (list string)
+    "no --force for address-only entries"
+    ["octez-client"; "--base-dir"; "/b"; "forget"; "address"; "mykey"]
+    args
+
+let test_forget_args_keyed_entries_force () =
+  let with_force k =
+    List.mem "--force" (forget_args ~client:"c" ~base_dir:"/b" k)
+  in
+  check
+    bool
+    "public-key entry needs --force (octez-client refuses otherwise)"
+    true
+    (with_force (mk_key ~public_key:(Some "edpk") ~has_secret_key:false ())) ;
+  check
+    bool
+    "secret key entry passes --force"
+    true
+    (with_force (mk_key ~has_secret_key:true ()))
+
+let test_forget_secret_key_requires_typed_alias () =
+  TH.with_test_env (fun () ->
+      Keys_page.Internal_for_tests.action_forget
+        ~base_dir:"/nonexistent-base-dir"
+        (mk_key ~has_secret_key:true ()) ;
+      Unix.sleepf 0.02 ;
+      check bool "modal open" true (Miaou.Core.Modal_manager.has_active ()) ;
+      ignore (TH.send_key_and_wait "Enter") ;
+      Unix.sleepf 0.02 ;
+      check
+        bool
+        "Enter alone does not commit; modal stays open"
+        true
+        (Miaou.Core.Modal_manager.has_active ()) ;
+      check
+        bool
+        "warning names the secret key"
+        true
+        (TH.contains_substring (TH.get_screen_text ()) "SECRET KEY"))
+
+let forget_tests =
+  [
+    Alcotest.test_case
+      "address-only: no --force"
+      `Quick
+      test_forget_args_address_only_no_force;
+    Alcotest.test_case
+      "keyed entries: --force"
+      `Quick
+      test_forget_args_keyed_entries_force;
+    Alcotest.test_case
+      "secret key needs typed alias"
+      `Quick
+      test_forget_secret_key_requires_typed_alias;
+  ]
+
 let () =
   Alcotest.run
     "Wallets_page"
@@ -525,4 +603,5 @@ let () =
       ("refresh_on_dirty_flag", refresh_tests);
       ("scheduler_initial_fetch", scheduler_tests);
       ("network_choice_format", network_choice_tests);
+      ("forget_key", forget_tests);
     ]

@@ -1429,46 +1429,68 @@ let action_rename ~base_dir (key : Keys_reader.key_metadata) =
         Context.mark_keys_dirty ()))
     ()
 
-(** Forget (remove) a key from the wallet. *)
+(** Arguments for [octez-client forget address]. [--force] is required by
+    octez-client for any entry that has a public or secret key stored, but it
+    is also what lets it delete a secret key, so it is only passed for those
+    entries. Address-only entries are forgotten without it. *)
+let forget_args ~client ~base_dir (key : Keys_reader.key_metadata) =
+  let force =
+    if key.has_secret_key || Option.is_some key.public_key then ["--force"]
+    else []
+  in
+  [client; "--base-dir"; base_dir; "forget"; "address"; key.alias] @ force
+
+let run_forget ~base_dir (key : Keys_reader.key_metadata) =
+  match find_octez_client ~base_dir with
+  | None -> offer_download_or_error ~action_label:"forget key"
+  | Some client ->
+      let args = forget_args ~client ~base_dir key in
+      Job_manager.submit
+        ~description:"Forget key"
+        (fun ~append_log:_ () -> Cmd_runner.run_silent args)
+        ~on_complete:(fun status ->
+          match status with
+          | Job_manager.Succeeded ->
+              Key_aliases.remove ~base_dir ~pkh:key.pkh ;
+              Context.toast_success
+                (Printf.sprintf
+                   "Removed '%s' from wallet"
+                   (display_alias ~base_dir key)) ;
+              Context.mark_keys_dirty ()
+          | Job_manager.Failed msg ->
+              Context.toast_error (Printf.sprintf "Forget failed: %s" msg)
+          | _ -> ())
+
+(** Forget (remove) a key from the wallet. Keys with a secret key are deleted
+    for good, so they require typing the alias to confirm. *)
 let action_forget ~base_dir (key : Keys_reader.key_metadata) =
-  Modal_helpers.confirm_modal
-    ~title:(Printf.sprintf "Forget key '%s'?" (display_alias ~base_dir key))
-    ~message:
-      (Printf.sprintf
-         "PKH: %s\nThis removes the key from this wallet only."
-         key.pkh)
-    ~on_result:(fun confirmed ->
-      if confirmed then
-        match find_octez_client ~base_dir with
-        | None -> offer_download_or_error ~action_label:"forget key"
-        | Some client ->
-            let args =
-              [
-                client;
-                "--base-dir";
-                base_dir;
-                "forget";
-                "address";
-                key.alias;
-                "--force";
-              ]
-            in
-            Job_manager.submit
-              ~description:"Forget key"
-              (fun ~append_log:_ () -> Cmd_runner.run_silent args)
-              ~on_complete:(fun status ->
-                match status with
-                | Job_manager.Succeeded ->
-                    Key_aliases.remove ~base_dir ~pkh:key.pkh ;
-                    Context.toast_success
-                      (Printf.sprintf
-                         "Removed '%s' from wallet"
-                         (display_alias ~base_dir key)) ;
-                    Context.mark_keys_dirty ()
-                | Job_manager.Failed msg ->
-                    Context.toast_error (Printf.sprintf "Forget failed: %s" msg)
-                | _ -> ()))
-    ()
+  let display = display_alias ~base_dir key in
+  if key.has_secret_key then
+    Modal_helpers.prompt_validated_text_modal
+      ~title:
+        (Printf.sprintf
+           "Delete SECRET KEY '%s' permanently? Type its alias to confirm"
+           display)
+      ~width:60
+      ~placeholder:(Some display)
+      ~validator:(fun text ->
+        if String.equal (String.trim text) display then Ok ()
+        else
+          Error
+            (Printf.sprintf
+               "Secret key cannot be recovered; type '%s' to confirm"
+               display))
+      ~on_submit:(fun _ -> run_forget ~base_dir key)
+      ()
+  else
+    Modal_helpers.confirm_modal
+      ~title:(Printf.sprintf "Forget key '%s'?" display)
+      ~message:
+        (Printf.sprintf
+           "PKH: %s\nThis removes the key from this wallet only."
+           key.pkh)
+      ~on_result:(fun confirmed -> if confirmed then run_forget ~base_dir key)
+      ()
 
 (** Execute an octez-client command with spinner and toast feedback.
     For local operations (gen keys, add address) that don't go on-chain. *)
@@ -2653,6 +2675,10 @@ module Internal_for_tests = struct
   let get_all_base_dirs = get_all_base_dirs
 
   let format_network_choice = format_network_choice
+
+  let forget_args = forget_args
+
+  let action_forget = action_forget
 end
 
 module Page = Page_Impl

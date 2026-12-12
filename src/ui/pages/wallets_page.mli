@@ -42,6 +42,18 @@ module Internal_for_tests : sig
       spendable balance in mutez, and the syncing flag. *)
   val format_network_choice :
     label:string -> balance:string option -> syncing:bool -> string
+
+  (** Command line used to forget a key. [--force] (which also deletes secret
+      keys) is only included when the entry has a public or secret key. *)
+  val forget_args :
+    client:string ->
+    base_dir:string ->
+    Octez_manager_lib.Keys_reader.key_metadata ->
+    string list
+
+  (** Open the confirmation flow for forgetting a key. *)
+  val action_forget :
+    base_dir:string -> Octez_manager_lib.Keys_reader.key_metadata -> unit
 end
 
 (**/**)
