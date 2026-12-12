@@ -131,6 +131,13 @@ let mark_in_progress ~instance ~cycle =
   Mutex.protect in_progress_lock (fun () ->
       Hashtbl.replace in_progress_payouts (instance, cycle) ())
 
+let try_mark_in_progress ~instance ~cycle =
+  Mutex.protect in_progress_lock (fun () ->
+      if Hashtbl.mem in_progress_payouts (instance, cycle) then false
+      else (
+        Hashtbl.replace in_progress_payouts (instance, cycle) () ;
+        true))
+
 let clear_in_progress ~instance ~cycle =
   Mutex.protect in_progress_lock (fun () ->
       Hashtbl.remove in_progress_payouts (instance, cycle))

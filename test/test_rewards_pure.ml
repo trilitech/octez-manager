@@ -454,6 +454,31 @@ let test_scheduler_cache_isolation () =
      that caches are keyed by instance, not by baker PKH. *)
   ()
 
+(** A second payout for the same cycle must be refused while the first is in
+    progress, even when started concurrently from the same process. *)
+let test_try_mark_in_progress_exclusive () =
+  let module S = Octez_manager_ui.Rewards_scheduler in
+  let instance = "baker-inprogress" and cycle = 777 in
+  let attempts =
+    List.init 4 (fun _ ->
+        Domain.spawn (fun () -> S.try_mark_in_progress ~instance ~cycle))
+    |> List.map Domain.join
+  in
+  Alcotest.(check int)
+    "exactly one concurrent claim wins"
+    1
+    (List.length (List.filter Fun.id attempts)) ;
+  Alcotest.(check bool)
+    "status is in progress"
+    true
+    (S.get_payout_status ~instance ~cycle = Rewards.In_progress) ;
+  S.clear_in_progress ~instance ~cycle ;
+  Alcotest.(check bool)
+    "claimable again after clear"
+    true
+    (S.try_mark_in_progress ~instance ~cycle) ;
+  S.clear_in_progress ~instance ~cycle
+
 let () =
   Alcotest.run
     "rewards_pure"
@@ -528,5 +553,9 @@ let () =
             "instances with same baker have separate caches"
             `Quick
             test_scheduler_cache_isolation;
+          Alcotest.test_case
+            "in-progress payout claim is exclusive"
+            `Quick
+            test_try_mark_in_progress_exclusive;
         ] );
     ]
