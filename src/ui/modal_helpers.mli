@@ -108,7 +108,9 @@ val show_success : title:string -> string -> unit
 val show_error : title:string -> string -> unit
 
 (** Show a yes/no confirmation dialog.
-    [on_result] receives [true] for yes, [false] for no/cancel. *)
+    [on_result] receives [true] for yes, [false] for no/cancel.
+    "No" is listed first so it is the initial selection: a stray Enter
+    never commits the confirmed action. *)
 val confirm_modal :
   ?title:string -> message:string -> on_result:(bool -> unit) -> unit -> unit
 

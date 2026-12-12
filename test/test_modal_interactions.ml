@@ -257,6 +257,28 @@ let test_form_state_preserved () =
         && TH.contains_substring final "Parameter"))
 
 (* ============================================================ *)
+(* Test: Confirmation modals default to the safe choice *)
+(* ============================================================ *)
+
+let test_confirm_modal_enter_defaults_to_no () =
+  TH.with_test_env (fun () ->
+      let result = ref None in
+      Modal_helpers.confirm_modal
+        ~title:"Destructive?"
+        ~message:"This cannot be undone."
+        ~on_result:(fun v -> result := Some v)
+        () ;
+      Unix.sleepf 0.02 ;
+      check
+        bool
+        "modal open initially"
+        true
+        (Miaou.Core.Modal_manager.has_active ()) ;
+      ignore (TH.send_key_and_wait "Enter") ;
+      Unix.sleepf 0.02 ;
+      check (option bool) "single Enter selects No" (Some false) !result)
+
+(* ============================================================ *)
 (* Test: Validated Text Modal Blocks Invalid Submission *)
 (* ============================================================ *)
 
@@ -343,6 +365,9 @@ let modal_tests =
     ( "validated modal blocks empty submit",
       `Quick,
       test_validated_modal_blocks_empty_submit );
+    ( "confirm modal Enter defaults to No",
+      `Quick,
+      test_confirm_modal_enter_defaults_to_no );
   ]
 
 let () =
