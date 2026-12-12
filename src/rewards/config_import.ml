@@ -19,8 +19,15 @@ type import_result = {
 
 let tez_to_mutez f = Int64.of_float (f *. 1_000_000.0)
 
-let opt_float json field =
-  match member field json with `Float f -> Some f | _ -> None
+(* Yojson parses bare numerals such as [fee: 0] as [`Int], so numeric
+   fields must accept integer spellings as well as floats. *)
+let float_of_num = function
+  | `Float f -> Some f
+  | `Int i -> Some (float_of_int i)
+  | `Intlit s -> float_of_string_opt s
+  | _ -> None
+
+let opt_float json field = float_of_num (member field json)
 
 let opt_int json field =
   match member field json with `Int i -> Some i | _ -> None
@@ -146,8 +153,8 @@ let import_delegators ~config ~json ~warnings ~count =
       | `Assoc entries ->
           List.filter_map
             (fun (addr, v) ->
-              match v with
-              | `Float f ->
+              match float_of_num v with
+              | Some f ->
                   Some
                     ( addr,
                       {
@@ -156,7 +163,7 @@ let import_delegators ~config ~json ~warnings ~count =
                         custom_min_balance = None;
                         max_balance_cap = None;
                       } )
-              | _ -> None)
+              | None -> None)
             entries
       | _ -> []
     in
@@ -177,8 +184,7 @@ let import_income_recipients ~config ~json ~warnings ~count =
       match member field income with
       | `Assoc entries ->
           List.filter_map
-            (fun (addr, v) ->
-              match v with `Float f -> Some (addr, f) | _ -> None)
+            (fun (addr, v) -> Option.map (fun f -> (addr, f)) (float_of_num v))
             entries
       | _ -> []
     in
