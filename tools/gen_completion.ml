@@ -58,9 +58,19 @@ let resolve_binary explicit =
         | Some path -> Ok path
         | None -> Error (`Msg "octez-manager binary not found"))
 
+(* Filter out tokens that look like positional argument placeholders
+   (e.g. "[NAME]", "(NAME)", "NAME=VALUE") — these are not real subcommands
+   and would produce invalid shell variable names. *)
+let is_real_subcommand (entry : HP.command_entry) =
+  (not (String.contains entry.HP.name '['))
+  && (not (String.contains entry.HP.name ']'))
+  && (not (String.contains entry.HP.name '('))
+  && (not (String.contains entry.HP.name ')'))
+  && not (String.contains entry.HP.name '=')
+
 let load_commands binary =
   let* help = run_help binary ["--help=plain"] in
-  Ok (HP.parse_cmdliner_commands help)
+  Ok (List.filter is_real_subcommand (HP.parse_cmdliner_commands help))
 
 let load_options binary args =
   let* help = run_help binary (args @ ["--help=plain"]) in
@@ -89,16 +99,6 @@ let load_instance_actions binary =
 let load_subcommands binary cmd =
   let* help = run_help binary [cmd; "--help=plain"] in
   let subs = HP.parse_cmdliner_commands help in
-  (* Filter out tokens that look like positional argument placeholders
-     (e.g. "[NAME]", "(NAME)", "NAME=VALUE") — these are not real subcommands
-     and would produce invalid shell variable names. *)
-  let is_real_subcommand (entry : HP.command_entry) =
-    (not (String.contains entry.HP.name '['))
-    && (not (String.contains entry.HP.name ']'))
-    && (not (String.contains entry.HP.name '('))
-    && (not (String.contains entry.HP.name ')'))
-    && not (String.contains entry.HP.name '=')
-  in
   Ok (List.filter is_real_subcommand subs)
 
 let dedupe_options entries =
