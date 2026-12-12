@@ -372,9 +372,36 @@ let cleanup_dependencies () =
 
 let find_orphan_directories () =
   let* services = Service_registry.list () in
+  (* A baker/accuser keeps its client base dir (with secret keys) only in its
+     env file, and every directory known to the Directory_registry is in use. *)
+  let base_dir_of (svc : Service.t) =
+    let key =
+      match svc.role with
+      | "baker" -> Some "OCTEZ_BAKER_BASE_DIR"
+      | "accuser" -> Some "OCTEZ_CLIENT_BASE_DIR"
+      | _ -> None
+    in
+    match (key, Node_env.read ~inst:svc.instance) with
+    | Some k, Ok pairs -> Option.map String.trim (List.assoc_opt k pairs)
+    | _ -> None
+  in
+  let registry_dirs =
+    match Directory_registry.list () with
+    | Ok entries -> List.map (fun e -> e.Directory_registry.path) entries
+    | Error _ -> []
+  in
   let registered_dirs =
-    List.map (fun svc -> svc.Service.data_dir) services
+    List.concat_map
+      (fun svc -> svc.Service.data_dir :: Option.to_list (base_dir_of svc))
+      services
+    @ registry_dirs
     |> List.sort_uniq String.compare
+  in
+  let instance_names = List.map (fun svc -> svc.Service.instance) services in
+  let contains ~sub s =
+    let n = String.length sub and m = String.length s in
+    let rec go i = i + n <= m && (String.sub s i n = sub || go (i + 1)) in
+    n > 0 && go 0
   in
   (* Base directories to scan for orphans *)
   let octez_data_base =
@@ -405,7 +432,13 @@ let find_orphan_directories () =
     List.filter (fun d -> not (List.mem d registered_dirs)) all_data_dirs
   in
   (* Find orphan log files *)
-  let orphan_log_files = list_files octez_log_base in
+  let orphan_log_files =
+    List.filter
+      (fun f ->
+        let name = Filename.basename f in
+        not (List.exists (fun inst -> contains ~sub:inst name) instance_names))
+      (list_files octez_log_base)
+  in
   Ok (orphan_data_dirs, orphan_log_files)
 
 let cleanup_orphans ~dry_run =
