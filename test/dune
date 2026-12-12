@@ -1106,6 +1106,13 @@
   (backend bisect_ppx)))
 
 (test
+ (name test_config_import)
+ (libraries alcotest octez_manager_rewards)
+ (modules test_config_import)
+ (instrumentation
+  (backend bisect_ppx)))
+
+(test
  (name test_hjson_parser)
  (libraries alcotest octez_manager_rewards)
  (modules test_hjson_parser)
