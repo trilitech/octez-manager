@@ -1040,7 +1040,7 @@
 
 (test
  (name test_signatory_validation)
- (libraries alcotest octez_manager_lib)
+ (libraries alcotest unix octez_manager_lib)
  (modules test_signatory_validation)
  (instrumentation
   (backend bisect_ppx)))
