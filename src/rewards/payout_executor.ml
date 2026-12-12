@@ -236,6 +236,30 @@ let rec drop n lst =
   if n <= 0 then lst
   else match lst with [] -> [] | _ :: rest -> drop (n - 1) rest
 
+(* Split [payouts] into the results already recorded as successful in [prior]
+   (matched on delegator, recipient and amount; each prior record is used at
+   most once) and the payouts that still have to be sent. *)
+let split_already_paid ~prior payouts =
+  let prior = ref prior in
+  let paid = ref [] in
+  let todo =
+    List.filter
+      (fun (delegator, recipient, amount) ->
+        let matches (r : Rewards.payout_result) =
+          String.equal r.delegator delegator
+          && String.equal r.recipient recipient
+          && Int64.equal r.amount amount
+        in
+        match List.find_opt matches !prior with
+        | Some r ->
+            prior := List.filter (fun x -> x != r) !prior ;
+            paid := r :: !paid ;
+            false
+        | None -> true)
+      payouts
+  in
+  (List.rev !paid, todo)
+
 let chunk_list ~size lst =
   let rec aux acc remaining =
     match remaining with
@@ -388,11 +412,27 @@ let execute ~ctx ~(blueprint : Rewards.payout_blueprint) ?(dry_run = false)
             if (not dry_run) && Payout_report.cycle_is_paid ~instance ~cycle
             then Error (Printf.sprintf "Cycle %d has already been paid." cycle)
             else
-              let payouts = collect_payouts blueprint in
-              let total = List.length payouts in
+              let all_payouts = collect_payouts blueprint in
+              let total = List.length all_payouts in
+              (* Per-transfer idempotency: transfers already recorded as
+                 successful in a previous (partial) run are not re-sent. *)
+              let already_paid, payouts =
+                if dry_run then ([], all_payouts)
+                else
+                  let prior =
+                    match Payout_report.read_payouts_csv ~instance ~cycle with
+                    | Ok rs ->
+                        List.filter
+                          (fun (r : Rewards.payout_result) -> r.success)
+                          rs
+                    | Error _ -> []
+                  in
+                  split_already_paid ~prior all_payouts
+              in
+              let skipped = List.length already_paid in
               let chunks = chunk_list ~size:batch_size payouts in
-              let results = ref [] in
-              let processed = ref 0 in
+              let results = ref (List.rev already_paid) in
+              let processed = ref skipped in
               let consecutive_failures = ref 0 in
               let aborted = ref false in
               List.iter
@@ -432,7 +472,7 @@ let execute ~ctx ~(blueprint : Rewards.payout_blueprint) ?(dry_run = false)
               if !aborted then begin
                 let remaining_count = total - !processed in
                 if remaining_count > 0 then begin
-                  let remaining_payouts = drop !processed payouts in
+                  let remaining_payouts = drop (!processed - skipped) payouts in
                   List.iter
                     (fun (delegator, recipient, amount) ->
                       processed := !processed + 1 ;
