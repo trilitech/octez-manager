@@ -409,6 +409,45 @@ let test_partial_real_payout_does_not_mark_paid () =
             false
             (Payout_report.cycle_is_paid ~instance ~cycle))
 
+let test_retry_skips_already_paid_transfers () =
+  with_temp_xdg (fun () ->
+      let calls = ref 0 in
+      Cmd_runner.set_run_out_with_timeout_combined_hook (fun ~timeout:_ _argv ->
+          incr calls ;
+          if !calls = 1 then Ok ("Operation hash is '" ^ success_hash ^ "'")
+          else Error (`Msg "simulated second batch failure")) ;
+      let instance = "retry-skips-paid" in
+      let cycle = 4246 in
+      let ctx = make_ctx ~instance in
+      let blueprint = blueprint_with_payouts ~cycle 2 in
+      (match Payout_executor.execute ~ctx ~blueprint ~batch_size:1 () with
+      | Ok _ -> Alcotest.fail "partial real payout must return Error"
+      | Error _ -> ()) ;
+      (* Retry: only the delegator that failed may be sent again. *)
+      calls := 0 ;
+      Cmd_runner.set_run_out_with_timeout_combined_hook (fun ~timeout:_ _argv ->
+          incr calls ;
+          Ok ("Operation hash is '" ^ success_hash ^ "'")) ;
+      match Payout_executor.execute ~ctx ~blueprint ~batch_size:1 () with
+      | Error msg -> Alcotest.fail ("retry must complete: " ^ msg)
+      | Ok (results, summary) ->
+          Alcotest.(check int) "only the unpaid transfer is re-sent" 1 !calls ;
+          Alcotest.(check int)
+            "both delegators reported"
+            2
+            (List.length results) ;
+          Alcotest.(check bool)
+            "all reported as successful"
+            true
+            (List.for_all
+               (fun (r : Rewards.payout_result) -> r.success)
+               results) ;
+          Alcotest.(check int) "summary counts both" 2 summary.paid_delegators ;
+          Alcotest.(check bool)
+            "cycle now paid"
+            true
+            (Payout_report.cycle_is_paid ~instance ~cycle))
+
 let test_report_write_failure_returns_error () =
   with_temp_xdg (fun () ->
       Cmd_runner.set_run_out_with_timeout_combined_hook (fun ~timeout:_ _argv ->
@@ -572,6 +611,10 @@ let () =
             "partial real payout does not mark paid"
             `Quick
             test_partial_real_payout_does_not_mark_paid;
+          Alcotest.test_case
+            "retry skips already paid transfers"
+            `Quick
+            test_retry_skips_already_paid_transfers;
           Alcotest.test_case
             "report write failure returns error"
             `Quick
