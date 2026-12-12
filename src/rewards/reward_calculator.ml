@@ -61,14 +61,18 @@ let generate_blueprint ~config ~network ~cycle_rewards =
         cr.Rewards.block_fees;
       ]
   in
-  (* Overdelegation cap: total external delegated stake is capped at 9×
-     the baker's own staked balance. Capped delegators have their share
+  (* Overdelegation cap: the protocol limits total delegated tez (the
+     baker's own delegated balance plus external delegation) to 9× the
+     baker's own staked balance. The external cap is what remains after
+     the baker's own delegated balance. Capped delegators have their share
      scaled down; the denominator stays uncapped, so the missing tez
      accrue to the baker. *)
   let own_stake = cr.Rewards.own_staked_balance in
   let max_external_delegated =
     if config.Payout_config.overdelegation_protect then
-      Int64.sub (Int64.mul own_stake 9L) own_stake
+      Int64.max
+        0L
+        (Int64.sub (Int64.mul own_stake 9L) cr.Rewards.own_delegated_balance)
     else Int64.max_int
   in
   let external_delegated_total =
