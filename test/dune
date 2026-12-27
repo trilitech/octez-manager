@@ -118,6 +118,17 @@
   (backend bisect_ppx)))
 
 (executable
+ (name test_sandbox_create_form)
+ (libraries
+  alcotest
+  octez-manager.ui
+  miaou-core.lib_miaou_internal
+  tui_test_helpers_lib)
+ (modules test_sandbox_create_form)
+ (instrumentation
+  (backend bisect_ppx)))
+
+(executable
  (name test_install_baker_form)
  (libraries
   alcotest

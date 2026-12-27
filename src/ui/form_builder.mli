@@ -94,6 +94,19 @@ module Make (S : sig
   val spec : model spec
 end) : Miaou.Core.Tui_page.PAGE_SIG
 
+(** Generate a form page with custom confirmation text. *)
+module Make_with_confirmation (Confirmation : sig
+  val label : string
+
+  val ready_banner : string
+
+  val hint : string
+end) (S : sig
+  type model
+
+  val spec : model spec
+end) : Miaou.Core.Tui_page.PAGE_SIG
+
 (** {1 Field Constructors} *)
 
 (** Simple text input field. *)
@@ -139,11 +152,13 @@ val dynamic_choice :
 (** Read-only display field. *)
 val readonly : label:string -> get:('model -> string) -> 'model field
 
-(** Field with custom editing action. *)
+(** Field with custom editing action. [display] overrides the rendered value
+    while [get] still supplies the value used to detect unsaved changes. *)
 val custom :
   label:string ->
   get:('model -> string) ->
   edit:('model ref -> unit) ->
+  ?display:('model -> string) ->
   ?validate:('model -> bool) ->
   ?validate_msg:('model -> string option) ->
   unit ->

@@ -21,6 +21,7 @@ type ('model, 'value) field_internal = {
   get : 'model -> 'value;
   set : 'value -> 'model -> 'model; [@warning "-69"]
   to_string : 'value -> string;
+  display : ('model -> string) option;
   validate : 'model -> bool;
   validate_msg : 'model -> string option;
   edit : 'model ref -> unit;
@@ -31,6 +32,11 @@ type 'model field = Field : ('model, 'value) field_internal -> 'model field
 
 (** Add a hint to a field. *)
 let with_hint hint (Field f) = Field {f with hint = Some hint}
+
+let display_value (Field f) model =
+  match f.display with
+  | Some display -> display model
+  | None -> f.to_string (f.get model)
 
 type 'model pre_submit_modal_config =
   | PreSubmitModal : {
@@ -62,6 +68,21 @@ type 'model spec = {
 (*                                FIELD HELPERS                              *)
 (*****************************************************************************)
 
+let make_field ?display ~label ~get ~set ~to_string ~validate ~validate_msg
+    ~edit () =
+  Field
+    {
+      label;
+      hint = None;
+      get;
+      set;
+      to_string;
+      display;
+      validate;
+      validate_msg;
+      edit;
+    }
+
 let text ~label ~get ~set =
   let to_string v = v in
   let validate _ = true in
@@ -71,7 +92,7 @@ let text ~label ~get ~set =
     let on_submit v = model_ref := set v !model_ref in
     Modal_helpers.prompt_text_modal ~title:label ~initial ~on_submit ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let validated_text ~label ~get ~set ~validate =
   let to_string v = v in
@@ -95,17 +116,15 @@ let validated_text ~label ~get ~set ~validate =
       ~on_submit
       ()
   in
-  Field
-    {
-      label;
-      hint = None;
-      get;
-      set;
-      to_string;
-      validate = validate_fn;
-      validate_msg;
-      edit;
-    }
+  make_field
+    ~label
+    ~get
+    ~set
+    ~to_string
+    ~validate:validate_fn
+    ~validate_msg
+    ~edit
+    ()
 
 let toggle ~label ~get ~set =
   let to_string = string_of_bool in
@@ -115,7 +134,7 @@ let toggle ~label ~get ~set =
     let current = get !model_ref in
     model_ref := set (not current) !model_ref
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let choice ~label ~get ~set ~to_string ~items =
   let validate _ = true in
@@ -124,7 +143,7 @@ let choice ~label ~get ~set ~to_string ~items =
     let on_select v = model_ref := set v !model_ref in
     Modal_helpers.open_choice_modal ~title:label ~items ~to_string ~on_select ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let dynamic_choice ~label ~get ~set ~to_string ~get_items =
   let validate _ = true in
@@ -134,7 +153,7 @@ let dynamic_choice ~label ~get ~set ~to_string ~get_items =
     let on_select v = model_ref := set v !model_ref in
     Modal_helpers.open_choice_modal ~title:label ~items ~to_string ~on_select ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let readonly ~label ~get =
   let set _ m = m in
@@ -142,13 +161,22 @@ let readonly ~label ~get =
   let validate _ = true in
   let validate_msg _ = None in
   let edit _ = () in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
-let custom ~label ~get ~edit ?(validate = fun _ -> true)
+let custom ~label ~get ~edit ?display ?(validate = fun _ -> true)
     ?(validate_msg = fun _ -> None) () =
   let set _ m = m in
   let to_string v = v in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field
+    ?display
+    ~label
+    ~get
+    ~set
+    ~to_string
+    ~validate
+    ~validate_msg
+    ~edit
+    ()
 
 let node_data_dir ~label ~get ~set ?(validate = fun _ -> true)
     ?(validate_msg = fun _ -> None) () =
@@ -157,7 +185,7 @@ let node_data_dir ~label ~get ~set ?(validate = fun _ -> true)
     let on_select path = model_ref := set path !model_ref in
     Modal_helpers.select_node_data_dir_modal ~on_select ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let client_base_dir ~label ~get ~set ?(validate = fun _ -> true) () =
   let to_string v = v in
@@ -166,11 +194,11 @@ let client_base_dir ~label ~get ~set ?(validate = fun _ -> true) () =
     let on_select path = model_ref := set path !model_ref in
     Modal_helpers.select_client_base_dir_modal ~on_select ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let custom_field ~label ~get ~set ~validate ~validate_msg ~edit () =
   let to_string v = v in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let app_bin_dir ~label ~get ~set ?(validate = fun _ -> true) () =
   let to_string v = v in
@@ -185,17 +213,15 @@ let app_bin_dir ~label ~get ~set ?(validate = fun _ -> true) () =
     in
     Modal_helpers.select_app_bin_dir_modal ~on_select ()
   in
-  Field
-    {
-      label;
-      hint = None;
-      get;
-      set = internal_set;
-      to_string;
-      validate;
-      validate_msg;
-      edit;
-    }
+  make_field
+    ~label
+    ~get
+    ~set:internal_set
+    ~to_string
+    ~validate
+    ~validate_msg
+    ~edit
+    ()
 
 let extra_args ?baker_mode ~label ~get_args ~set_args ~get_bin_dir ~binary
     ?subcommand () =
@@ -248,7 +274,7 @@ let extra_args ?baker_mode ~label ~get_args ~set_args ~get_bin_dir ~binary
           ~title:"Extra Args"
           (Printf.sprintf "Binary help not available for %s" binary)
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 (** Helper to parse host:port *)
 let parse_host_port s =
@@ -283,7 +309,7 @@ let endpoint ~label ~get ~set ?default_port:(_ = 8732) () =
       ~on_submit:(fun v -> model_ref := set v !model_ref)
       ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let service_or_endpoint ~label ~role ~get ~set
     ?(external_label = "External endpoint...")
@@ -348,7 +374,7 @@ let service_or_endpoint ~label ~role ~get ~set
       ~on_select
       ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 let string_list ~label ~get ~set ?(get_suggestions = fun _ -> [])
     ?(item_validator = fun _ -> Ok ()) () =
@@ -422,7 +448,7 @@ let string_list ~label ~get ~set ?(get_suggestions = fun _ -> [])
       ~on_select
       ()
   in
-  Field {label; hint = None; get; set; to_string; validate; validate_msg; edit}
+  make_field ~label ~get ~set ~to_string ~validate ~validate_msg ~edit ()
 
 (*****************************************************************************)
 (*                                  FUNCTOR                                  *)
@@ -430,7 +456,13 @@ let string_list ~label ~get ~set ?(get_suggestions = fun _ -> [])
 
 module Navigation = Miaou.Core.Navigation
 
-module Make (S : sig
+module Make_with_confirmation (Confirmation : sig
+  val label : string
+
+  val ready_banner : string
+
+  val hint : string
+end) (S : sig
   type model
 
   val spec : model spec
@@ -440,7 +472,7 @@ struct
     model_ref : S.model ref;
     focus : Focus_ring.t;
     initial_values : (string * string) list;
-        (** Per-field (label, display value) snapshot taken at init, used to
+        (** Per-field (label, value) snapshot taken at init, used to
             detect unsaved edits when leaving the form. *)
   }
 
@@ -460,7 +492,7 @@ struct
   let cursor_of_focus s =
     match Focus_ring.current_index s.focus with Some i -> i | None -> 0
 
-  (** Snapshot of every field's (label, display value), used to detect
+  (** Snapshot of every field's (label, value), used to detect
       unsaved edits. *)
   let field_values model =
     S.spec.fields model
@@ -644,10 +676,9 @@ struct
     (* Validate each field once and collect results *)
     let field_results =
       fields
-      |> List.map (fun (Field f) ->
-          let value = f.get model in
+      |> List.map (fun (Field f as field) ->
           let ok = f.validate model in
-          let value_str = f.to_string value in
+          let value_str = display_value field model in
           let formatted_value =
             if ok then Ui_fmt.text "%s" (smart_truncate value_space value_str)
             else
@@ -671,7 +702,7 @@ struct
           (label, value, status))
     in
     let confirm_row =
-      ( Ui_fmt.text "%s" "Confirm & Install",
+      ( Ui_fmt.text "%s" Confirmation.label,
         (if all_valid then Ui_fmt.success "Ready" else Ui_fmt.error "Incomplete"),
         if all_valid then Ui_fmt.success "✓" else Ui_fmt.error "✗" )
     in
@@ -695,8 +726,7 @@ struct
     in
     let table = Table_widget.Table.move_cursor table (cursor_of_focus s) in
     let status_banner =
-      if all_valid then
-        Widgets.themed_success " ✓ Form is valid - ready to install! "
+      if all_valid then Widgets.themed_success Confirmation.ready_banner
       else Widgets.themed_error " ⚠ Form incomplete "
     in
     (* Get hint for current field and set it for Help_hint modal *)
@@ -711,7 +741,7 @@ struct
           match f.validate_msg model with
           | Some msg -> Some ("⚠ " ^ msg)
           | None -> Some "⚠ This field is invalid"
-      else Some "Press Enter to install the service"
+      else Some Confirmation.hint
     in
     Miaou.Core.Help_hint.set current_hint ;
     let title_line = Widgets.themed_primary S.spec.title in
@@ -831,6 +861,14 @@ struct
   let handled_keys () = Miaou.Core.Keys.[Up; Down; Tab; Enter; Escape]
 end
 
+module Make = Make_with_confirmation (struct
+  let label = "Confirm & Install"
+
+  let ready_banner = " ✓ Form is valid - ready to install! "
+
+  let hint = "Press Enter to install the service"
+end)
+
 (*****************************************************************************)
 (*                            TESTING UTILITIES                              *)
 (*****************************************************************************)
@@ -846,5 +884,5 @@ module For_tests = struct
 
   let field_hint (Field f) = f.hint
 
-  let field_get_string (Field f) model = f.to_string (f.get model)
+  let field_get_string = display_value
 end

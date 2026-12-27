@@ -21,6 +21,7 @@ let name = "sandbox-create"
 
 type model = {
   network : string;
+  network_name : string option;
   sandbox_name : string;
   app_bin_dir : string;
   bin_source : Binary_registry.bin_source option;
@@ -42,6 +43,7 @@ let default_rpc_addr () =
 let make_initial_model () =
   {
     network = "https://teztnets.com/shadownet";
+    network_name = Some "Shadownet";
     sandbox_name = Sandbox.unique_name ~base:"sandbox";
     app_bin_dir =
       Form_builder_common.default_app_bin_dir ~binary_name:"octez-node";
@@ -62,12 +64,14 @@ let network_field =
   custom
     ~label:"Network"
     ~get:(fun m -> m.network)
+    ~display:(fun m -> Option.value ~default:m.network m.network_name)
     ~edit:(fun model_ref ->
       let fallback () =
         Modal_helpers.prompt_text_modal
           ~title:"Network URL"
           ~initial:!model_ref.network
-          ~on_submit:(fun network -> model_ref := {!model_ref with network})
+          ~on_submit:(fun network ->
+            model_ref := {!model_ref with network; network_name = None})
           ()
       in
       match Teztnets.list_networks () with
@@ -89,7 +93,13 @@ let network_field =
           in
           let on_select = function
             | `Net (n : Teztnets.network_info) ->
-                model_ref := {!model_ref with network = n.network_url}
+                let network_name =
+                  match String.trim n.human_name with
+                  | "" | "unknown" -> None
+                  | name -> Some name
+                in
+                model_ref :=
+                  {!model_ref with network = n.network_url; network_name}
             | `Custom -> fallback ()
           in
           Modal_helpers.open_choice_modal
@@ -399,11 +409,20 @@ let spec =
 
 (* ─── Registration ──────────────────────────────────────────────────────── *)
 
-module Page = Form_builder.Make (struct
-  type nonrec model = model
+module Page =
+  Form_builder.Make_with_confirmation
+    (struct
+      let label = "Confirm & Create"
 
-  let spec = spec
-end)
+      let ready_banner = " ✓ Form is valid - ready to create the sandbox! "
+
+      let hint = "Press Enter to create the sandbox"
+    end)
+    (struct
+      type nonrec model = model
+
+      let spec = spec
+    end)
 
 let page : Miaou.Core.Registry.page = (module Page)
 
